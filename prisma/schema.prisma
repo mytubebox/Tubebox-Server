@@ -1,0 +1,229 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "library"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model User {
+  id         Int        @id @default(autoincrement())
+  uuid       String     @unique @default(uuid())
+  email      String     @unique
+  password   String
+  firstName  String
+  lastName   String
+  profileUrl String?
+  role       UserRole   @default(USER)
+  status     UserStatus @default(ACTIVE)
+  isVerified Boolean    @default(false)
+  lastLogin  DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  refreshTokens    RefreshToken[]
+  devices          Device[]
+  appSessions      AppSession[]
+  videoWatchEvents VideoWatchEvent[]
+
+  @@index([email])
+  @@index([uuid])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  token      String   @unique @db.VarChar(512)
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  revoked    Boolean  @default(false)
+  replacedBy String?  @db.VarChar(512)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+// --------------------------------------
+// Enums
+// --------------------------------------
+
+enum Platform {
+  ANDROID
+  IOS
+  WEB
+}
+
+enum VideoSourceType {
+  OWN
+  EXTERNAL
+  SOCIAL
+}
+
+enum VideoStatus {
+  CREATED
+  PROCESSING
+  READY
+  BLOCKED
+}
+
+enum StreamType {
+  MP4
+  HLS
+}
+
+enum StreamQuality {
+  AUTO
+}
+
+// --------------------------------------
+// Models
+// --------------------------------------
+
+model Device {
+  id                BigInt   @id @default(autoincrement())
+  userId            Int?
+  platform          Platform
+  deviceFingerprint String?  @map("device_fingerprint") @db.VarChar(255)
+  appVersion        String?  @map("app_version") @db.VarChar(20)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appSessions AppSession[]
+
+  @@map("devices")
+}
+
+model Video {
+  id              BigInt          @id @default(autoincrement())
+  uuid            String          @unique @default(uuid()) @db.VarChar(36)
+  title           String          @unique @db.VarChar(255)
+  description     String?         @db.Text
+  sourceType      VideoSourceType @default(OWN) @map("source_type")
+  status          VideoStatus     @default(CREATED)
+  durationSeconds Int?            @map("duration_seconds")
+  thumbnailUrl    String?         @map("thumbnail_url") @db.Text
+  isSafe          Boolean         @default(true) @map("is_safe")
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  streams     VideoStream[]
+  deepLink    DeepLink?
+  appSessions AppSession[]
+  watchEvents VideoWatchEvent[]
+
+  @@map("videos")
+}
+
+model VideoStream {
+  id         BigInt        @id @default(autoincrement())
+  videoId    BigInt        @map("video_id")
+  streamType StreamType    @default(MP4) @map("stream_type")
+  quality    StreamQuality @default(AUTO)
+  url        String        @db.Text
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@map("video_streams")
+}
+
+model DeepLink {
+  id        BigInt   @id @default(autoincrement())
+  videoId   BigInt   @unique @map("video_id")
+  shortCode String   @unique @map("short_code") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  video         Video          @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  webSessions   WebSession[]
+  adImpressions AdImpression[]
+
+  @@map("deep_links")
+}
+
+model WebSession {
+  id         BigInt   @id @default(autoincrement())
+  deepLinkId BigInt   @map("deep_link_id")
+  referrer   String?  @db.Text
+  ipAddress  String?  @map("ip_address") // Added for matching
+  userAgent  String?  @map("user_agent") // Added for matching
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  deepLink DeepLink @relation(fields: [deepLinkId], references: [id], onDelete: Cascade)
+
+  @@index([deepLinkId])
+  @@map("web_sessions")
+}
+
+model AppSession {
+  id             BigInt   @id @default(autoincrement())
+  userId         Int?     @map("user_id")
+  deviceId       BigInt?  @map("device_id")
+  videoId        BigInt?  @map("video_id")
+  isFirstInstall Boolean  @default(false) @map("is_first_install")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device? @relation(fields: [deviceId], references: [id])
+  video  Video?  @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([deviceId])
+  @@index([videoId])
+  @@map("app_sessions")
+}
+
+model VideoWatchEvent {
+  id             BigInt   @id @default(autoincrement())
+  userId         Int?     @map("user_id")
+  videoId        BigInt   @map("video_id")
+  platform       Platform
+  watchedSeconds Int      @map("watched_seconds")
+  completed      Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user  User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([videoId])
+  @@map("video_watch_events")
+}
+
+model AdImpression {
+  id         BigInt   @id @default(autoincrement())
+  deepLinkId BigInt?  @map("deep_link_id")
+  adNetwork  String?  @map("ad_network") @db.VarChar(50)
+  placement  String?  @map("placement") @db.VarChar(50)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  deepLink DeepLink? @relation(fields: [deepLinkId], references: [id], onDelete: Cascade)
+
+  @@index([deepLinkId])
+  @@map("ad_impressions")
+}
+
+model AdRevenueReport {
+  id          BigInt   @id @default(autoincrement())
+  adNetwork   String   @map("ad_network") @db.VarChar(50)
+  reportDate  DateTime @map("report_date") @db.Date
+  impressions Int
+  revenue     Decimal  @db.Decimal(10, 2)
+
+  @@map("ad_revenue_reports")
+}
